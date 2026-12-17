@@ -21,13 +21,14 @@ this package.
 
 ## Requirements
 
-- OpenCode V2 (tested with 2.3.2; the desktop GUI API is experimental)
+- OpenCode V2 (server and TUI tested with 2.3.2; desktop tested with 2.6.0)
 - An OpenCode Go subscription, connected with `/connect` → **OpenCode Go**
 - For failover: **two or more** Go credentials and `"failover": true`; with one,
   the failover half does nothing
 - For the terminal sidebar: about 34 columns of width for all three rows
-- For the desktop rings: OpenCode Desktop, with the plugin in your global
-  `opencode.json(c)`
+- For the desktop rings: OpenCode Desktop 2.6.0 or newer (the GUI half is a
+  Psychoscript plugin; earlier desktop builds only load the removed legacy
+  bundle), with the plugin in your global `opencode.json(c)`
 - Tested on macOS; Linux should work; Windows is untested
 
 ## Install
@@ -56,6 +57,10 @@ already added the plugin as a string, replace that entry with the object above.
 
 The plugin has a server part, a TUI part, and a desktop GUI part. The terminal
 sidebar and the desktop rings appear automatically; no separate install step.
+On OpenCode Desktop 2.6.0+, the first run asks you to enable **OpenCode Go
+usage** and lists the one capability it requests: `server-write`, which OpenCode
+requires for `Server.RpcAsync` calls such as the read-only `go-usage` RPC. The
+app asks again if the plugin's files change.
 
 ## What you see
 
@@ -81,9 +86,9 @@ Monthly  ██████░░░░   64%  7d 16h
 
 ### OpenCode Desktop
 
-Desktop has no terminal sidebar, so the plugin puts a small activity ring control
-in the session header, first in the row that holds **Toggle session context**,
-**Session details**, and **Toggle review**:
+Desktop has no terminal sidebar, so the plugin puts a small three-ring control
+at the start of the session header's action row, before the context indicator
+and usage numbers:
 
 - Three concentric rings — rolling, weekly, monthly, outside in — fill with the
   active credential's percentages. Each ring is colored by its own usage:
@@ -95,17 +100,22 @@ in the session header, first in the row that holds **Toggle session context**,
   `check API key`, `Go plan required`, `unreachable`) when a read fails. Every
   percentage is colored by its own usage with the same thresholds; one bad key
   never hides the others.
-- The list refreshes every 10 minutes, and immediately when you click the rings; countdowns tick every 30 seconds. Cached
-  values are marked `cached` for up to 5 minutes.
+- The list refreshes every 10 minutes, and immediately when you click the rings;
+  countdowns update when their minute changes. Cached values are marked `cached`
+  for up to 5 minutes.
 
 ![The OpenCode Go usage dialog](docs/screenshots/usage-dialog.png)
 
 *Preview: every saved credential with its three windows, usage colors, reset
 countdowns, and its own error.*
 
-The desktop half is the `./gui-experimental` part, so it needs the plugin in your
-global `opencode.json(c)`; the desktop app does not read `cli.json`. The GUI API
-is experimental upstream and may change between OpenCode releases.
+The desktop half is the `./gui-experimental` part: a Psychoscript `plugin.toml`
+plugin folder (`gui/`) that OpenCode Desktop 2.6.0+ loads directly, with no build
+step. It calls the server plugin's `go-usage` RPC through `Server.RpcAsync`,
+which is why `gui/plugin.toml` declares the `server-write` capability. It needs
+the plugin in your global `opencode.json(c)`; the desktop app does not read
+`cli.json`. The GUI API is experimental upstream and may change between OpenCode
+releases.
 
 ## Automatic failover
 
@@ -228,8 +238,9 @@ prompt / retry hooks ───┘         │
   the desktop app.
 - The **TUI plugin** calls the typed RPC `get` (id `go-usage`) every 10 minutes
   and renders `sidebar.footer`.
-- The **desktop GUI plugin** calls `getAll` for every credential and renders the
-  header rings and the all-credentials list.
+- The **desktop GUI plugin** is a Psychoscript plugin folder (`gui/`); its header
+  control calls `getAll` for every credential through `Server.RpcAsync` and
+  renders the rings and the all-credentials dialog.
 - When `failover` is enabled, the **failover hooks** run server-side, at prompt admission and on a limit
   retry, and activate a different credential through the integration API.
 - Because the fetches happen server-side, both widgets also work when your CLI is
@@ -270,8 +281,10 @@ API keys are never logged, stored, or written anywhere.
 | Failover does nothing | Failover is not enabled, fewer than two Go credentials, or you are on another provider | Set `"failover": true`, add a second credential; failover only manages `opencode-go` sessions |
 
 On desktop, if the rings never appear, open **Settings > Extensions > Plugins**.
-The plugin is listed there with a switch for its GUI, and a plugin whose id
-collides with one of the app's is listed as not loaded.
+The plugin is listed there with a switch and **Reload**. Approve its
+`server-write` capability when the app asks; OpenCode asks again when the
+plugin's files change. A plugin whose id collides with one of the app's is
+listed as not loaded.
 
 ## Token usage view moved in 0.3.0
 
@@ -291,12 +304,12 @@ when both plugins are installed.
 
 ```sh
 pnpm install
-pnpm build:tui   # rebuild dist/tui.js after editing src/tui.tsx
-pnpm build:gui   # rebuild dist/gui-experimental.cjs after editing src/gui.tsx
-pnpm test        # 176 unit tests, including the failover half
-pnpm typecheck   # tsc --noEmit
-pnpm screenshots # regenerate the README previews in docs/screenshots
-pnpm smoke       # live call; needs a local Go key (/connect or OPENCODE_API_KEY)
+pnpm build:tui     # rebuild dist/tui.js after editing src/tui.tsx
+pnpm test          # 202 unit tests, including the failover half and the GUI logic
+pnpm typecheck     # tsc --noEmit
+pnpm typecheck:gui # tsc --noEmit -p gui/tsconfig.json (Psychoscript declarations)
+pnpm screenshots   # regenerate the README previews in docs/screenshots
+pnpm smoke         # live call; needs a local Go key (/connect or OPENCODE_API_KEY)
 ```
 
 The published `./tui` entry is the prebuilt `dist/tui.js`, committed to the
@@ -306,13 +319,15 @@ packaged installs need this prebuilt file; run `pnpm build:tui` after editing
 plugin's `build` script during package preparation, before its dependencies
 are available.)
 
-The published `./gui-experimental` entry is likewise the prebuilt
-`dist/gui-experimental.cjs`. Desktop loads one CommonJS file and cannot load a
-second chunk, so it is committed too; run `pnpm build:gui` after editing
-`src/gui.tsx`. The bundle keeps `solid-js`, `@opencode/plugin/gui`, and
-`@opencode/plugin/rpc` external, because the app provides its own copies.
-`vitest.config.ts` keeps the unit tests in Node, away from the Solid plugin in
-the GUI build config.
+The published `./gui-experimental` entry is the uncompiled Psychoscript folder
+`gui/`: `plugin.toml`, `init.js` (the window half), `view.js` (declarative UI
+nodes), `format.js` (pure response, countdown and color helpers), and
+`locales/en.json`. Desktop loads the CommonJS source directly, so there is no
+GUI build step. OpenCode Desktop 2.6.0 removed the earlier Electron/Solid GUI
+runtime (`@opencode/plugin/gui`, `src/gui.tsx`, and the prebuilt
+`dist/gui-experimental.cjs` bundle), so the plugin ships only the Psychoscript
+GUI. `gui/tsconfig.json` extends `@opencode/plugin/gui-experimental/tsconfig.json`
+and `pnpm typecheck:gui` checks the files against the Psychoscript declarations.
 
 Failover code lives in `src/failover/`: `policy.ts` is the pure decision logic,
 `accounts.ts` reads and activates credentials, `usage.ts` is its own cached

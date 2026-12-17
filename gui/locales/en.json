@@ -1,0 +1,16 @@
+{
+  "rings.loading": "Go usage: loading…",
+  "rings.timedOut": "timed out",
+  "rings.unavailable": "Go usage: {{text}}",
+  "rings.noUsage": "Go usage unavailable",
+  "rings.tooltip": "{{label}} — rolling {{rolling}}% · weekly {{weekly}}% · monthly {{monthly}}%",
+  "dialog.title": "OpenCode Go usage",
+  "dialog.active": "Active",
+  "dialog.empty": "No OpenCode Go credentials found",
+  "dialog.noUsage": "Usage unavailable",
+  "dialog.stale": "cached",
+  "dialog.reset": "resets in {{time}}",
+  "row.rolling": "Rolling",
+  "row.weekly": "Weekly",
+  "row.monthly": "Monthly"
+}
