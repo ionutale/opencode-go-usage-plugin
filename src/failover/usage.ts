@@ -1,3 +1,4 @@
+import type { UsageCredential } from "../credential"
 import { fetchUsage } from "../service"
 import type { UsageWindows } from "../usage"
 
@@ -5,7 +6,7 @@ export type { UsageWindow, UsageWindows } from "../usage"
 
 export type UsageClient = {
   read: (
-    account: { credentialID: string; key: string },
+    account: { credentialID: string; credential: UsageCredential },
     options?: { signal?: AbortSignal; fresh?: boolean },
   ) => Promise<UsageWindows>
 }
@@ -26,7 +27,7 @@ export function createUsageClient(options: UsageClientOptions): UsageClient {
       const hit = cache.get(account.credentialID)
       if (hit && !readOptions?.fresh && now() - hit.at < options.cacheMs) return hit.windows
 
-      const windows = await fetchUsage(account.key, { fetch: doFetch, signal: readOptions?.signal })
+      const windows = await fetchUsage(account.credential, { fetch: doFetch, signal: readOptions?.signal })
       cache.set(account.credentialID, { windows, at: now() })
       return windows
     },

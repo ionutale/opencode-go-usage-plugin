@@ -118,6 +118,7 @@ describe("describeRpcError", () => {
 
   it("maps rpc-prefixed error types", () => {
     expect(describeRpcError({ type: "rpc.go-usage.unauthorized" })).toBe("check API key")
+    expect(describeRpcError({ type: "rpc.go-usage.reauth" })).toBe("reconnect account")
     expect(describeRpcError({ type: "rpc.go-usage.forbidden" })).toBe("Go plan required")
   })
 

@@ -1,4 +1,5 @@
 import { Plugin } from "@opencode/plugin"
+import { createIntegrationResolver, PROVIDER_ID as PROVIDER, type ProviderLookup } from "../provider"
 import { formatDuration } from "../usage"
 import { createAccountStore, type AccountContext } from "./accounts"
 import { readConfig } from "./config"
@@ -14,7 +15,6 @@ import {
 import { createLogger, sanitize, type Logger } from "./log"
 import { createUsageClient } from "./usage"
 
-const PROVIDER = "opencode-go"
 /** A bare 429 below this usage level is treated as a burst limit, not quota. */
 const RATE_LIMIT_THRESHOLD = 90
 const MAX_TRIED_SESSIONS = 100
@@ -53,7 +53,8 @@ export function createFailover(injectedLog?: Logger) {
     async setup(ctx) {
       const config = readConfig(ctx.options)
       const log = injectedLog ?? createLogger()
-      const store = createAccountStore(ctx as unknown as AccountContext, PROVIDER)
+      const integration = createIntegrationResolver(ctx as unknown as ProviderLookup)
+      const store = createAccountStore(ctx as unknown as AccountContext, integration)
       const usage = createUsageClient({ cacheMs: config.usageCacheMs })
       const tried = new Map<string, Set<string>>()
 
@@ -83,9 +84,12 @@ export function createFailover(injectedLog?: Logger) {
         return Promise.all(
           accounts.map(async (account) => {
             try {
-              const key = await store.key(account)
-              if (!key) return evaluate(account, undefined)
-              return evaluate(account, await usage.read({ credentialID: account.credentialID, key }, { fresh }))
+              const credential = await store.credential(account)
+              if (!credential) return evaluate(account, undefined)
+              return evaluate(
+                account,
+                await usage.read({ credentialID: account.credentialID, credential }, { fresh }),
+              )
             } catch (error) {
               log(`${account.label}: usage unavailable (${describe(error)})`)
               return evaluate(account, undefined)
@@ -117,11 +121,11 @@ export function createFailover(injectedLog?: Logger) {
         const active = accounts.find((account) => account.credentialID === activeID)
         if (!active) return
 
-        // Renewal-first queue: the active is included so that being the best
-        // eligible account means no switch. An account leaves the queue once
-        // its monthly renewal has passed, any window hits 100%, or its monthly
-        // usage reaches the drain threshold. A temporary weekly/rolling block
-        // only bridges.
+        // Renewal-first queue: the active Account is included so that being the
+        // best Eligible Account means no switch. An Account leaves the queue
+        // once its Monthly renewal has passed, any window hits 100%, or its
+        // monthly usage reaches the drain threshold. A temporary weekly or
+        // rolling block only bridges.
         const ideal = chooseCandidate({
           accounts,
           activeID: undefined,

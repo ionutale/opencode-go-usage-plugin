@@ -5,10 +5,10 @@ with **optional automatic account failover**.
 
 - **Usage** — rolling, weekly, and monthly quota in the terminal sidebar and as
   three activity rings in the OpenCode Desktop session header. Click the rings to
-  see every saved Go credential at once.
-- **Failover (opt-in)** — when enabled, keeps the earliest-renewing eligible
-  account active; when a window blocks, it switches to the next account and
-  retries.
+  see every Account of the OpenCode Go provider at once.
+- **Failover (opt-in)** — when enabled, keeps the Account whose quota expires
+  first active; when a window blocks, it switches to the next available Account
+  and retries.
 
 ![The usage rings in the session header](docs/screenshots/header-rings.png)
 
@@ -21,10 +21,13 @@ this package.
 
 ## Requirements
 
-- OpenCode V2 (server and TUI tested with 2.3.2; desktop tested with 2.6.0)
-- An OpenCode Go subscription, connected with `/connect` → **OpenCode Go**
-- For failover: **two or more** Go credentials and `"failover": true`; with one,
-  the failover half does nothing
+- OpenCode V2 (server/TUI tested with 2.3.2 and 2.6.6; desktop tested with
+  2.6.0 and 2.6.6)
+- An OpenCode Go subscription, connected with `/connect` → **OpenCode Go** (on
+  OpenCode 2.6, the provider's Accounts are the `opencode` integration
+  connections shown in Settings)
+- For failover: **two or more** Accounts and `"failover": true`; with one, the
+  failover half does nothing
 - For the terminal sidebar: about 34 columns of width for all three rows
 - For the desktop rings: OpenCode Desktop 2.6.0 or newer (the GUI half is a
   Psychoscript plugin; earlier desktop builds only load the removed legacy
@@ -62,6 +65,13 @@ usage** and lists the one capability it requests: `server-write`, which OpenCode
 requires for `Server.RpcAsync` calls such as the read-only `go-usage` RPC. The
 app asks again if the plugin's files change.
 
+The plugin follows the same Accounts as the provider in OpenCode Settings. On
+OpenCode 2.6, the OpenCode Go provider (`opencode-go`) reads the `opencode`
+integration, so the dialog lists the Accounts from its account picker (for
+example `jhonyourangel1`, `Personal`, `1-workspace`). On older OpenCode versions
+it uses the legacy `opencode-go` API-key connections; those legacy keys are not
+listed while the provider reads `opencode`.
+
 ## What you see
 
 ### Terminal sidebar
@@ -91,23 +101,26 @@ at the start of the session header's action row, before the context indicator
 and usage numbers:
 
 - Three concentric rings — rolling, weekly, monthly, outside in — fill with the
-  active credential's percentages. Each ring is colored by its own usage:
+  active Account's percentages. Each ring is colored by its own usage:
   green < 50%, yellow 50–74%, red ≥ 75%.
 - Hovering shows the three numbers; clicking refreshes immediately and opens **OpenCode Go usage**, a list
-  of every Go credential you have saved.
-- Each credential in the list shows its own three windows with the countdown to
-  each reset, an **Active** badge, and its own error (`not connected`,
-  `check API key`, `Go plan required`, `unreachable`) when a read fails. Every
-  percentage is colored by its own usage with the same thresholds; one bad key
-  never hides the others.
+  of every Account in the OpenCode Go provider's integration.
+- Each Account in the list shows its own three windows with the countdown to
+  each reset, an **Active** badge on the Account selected in OpenCode Settings,
+  and its own error (`not connected`, `reconnect account`, `check API key`,
+  `Go plan required`, `unreachable`) when a read fails. Every percentage is
+  colored by its own usage with the same thresholds; one bad Account never hides
+  the others. Accounts are listed in the Settings picker's label order
+  (duplicate labels are kept as OpenCode reports them), and Accounts with an
+  error are never chosen for switching.
 - The list refreshes every 10 minutes, and immediately when you click the rings;
   countdowns update when their minute changes. Cached values are marked `cached`
   for up to 5 minutes.
 
 ![The OpenCode Go usage dialog](docs/screenshots/usage-dialog.png)
 
-*Preview: every saved credential with its three windows, usage colors, reset
-countdowns, and its own error.*
+*Preview: every Account with its three windows, usage colors, reset countdowns,
+and its own error.*
 
 The desktop half is the `./gui-experimental` part: a Psychoscript `plugin.toml`
 plugin folder (`gui/`) that OpenCode Desktop 2.6.0+ loads directly, with no build
@@ -121,74 +134,84 @@ releases.
 
 **Opt-in.** Failover runs only when the plugin options include
 `"failover": true`. Without it, the plugin only displays usage and never changes
-the active credential.
+the active Account.
 
 **Before a turn and every `evaluateIntervalMs`** (10 minutes by default):
-the plugin fetches usage for every Go account and orders the eligible ones by
-monthly renewal, then weekly reset, then rolling reset, then `credentialOrder`,
-then greater headroom. An account is eligible while its monthly renewal is in
-the future, no window is at 100%, and its monthly usage is below
-`proactiveThreshold`. A past monthly renewal is an **expired** subscription and
-is skipped; a 100% window is **exhausted** and is skipped until it resets. If
-the first eligible account is not active, the plugin switches. The prompt hook
-skips sessions on another provider; the background timer keeps the global
-credential aligned.
+the plugin fetches usage for every Account of the provider's integration and
+orders the eligible ones by monthly renewal, then weekly reset, then rolling
+reset, then `credentialOrder`, then greater headroom. An Account is eligible
+while its monthly renewal is in the future, all three windows are `ok` and below
+100%, and its monthly usage is below `proactiveThreshold`. A past monthly
+renewal is **expired** and is skipped; a `100%` or non-`ok` window is
+**exhausted** and is skipped until it resets. If the first eligible Account is
+not active, the plugin activates it — the same switch as choosing the Account in
+OpenCode Settings. The prompt hook skips sessions on another provider; the
+background timer keeps the active Account aligned.
 
-There is no short-window floor by default (`minHeadroom: 0`): the active account
+On OpenCode 2.6 the `opencode` integration is shared by the `opencode-go` and
+`opencode` providers, so activating an Account also changes the Account used by
+the `opencode` provider. Failover triggers only for `opencode-go` sessions and
+limit errors.
+
+There is no short-window floor by default (`minHeadroom: 0`): the active Account
 is used until any rolling, weekly, or monthly window hits 100%. A weekly or
 rolling hit can error the current turn; the reactive path rotates and retries on
-the next account. After the window resets, the earliest-renewing account
+the next Account. After the window resets, the earliest-renewing Account
 returns. Set `minHeadroom` above 0 to bridge before the block instead.
 
 **After a limit error** (a Go limit, 429/402, or a limit-shaped message): the
-plugin re-reads usage, activates the next eligible account in the same
+plugin re-reads usage, activates the next eligible Account in the same
 timestamp order, and asks OpenCode to retry the same request immediately. Each
-account is tried at most once per turn.
+Account is tried at most once per turn.
 
 A bare `429` is treated as a **rate limit**, not quota exhaustion: if the active
-account's usage still shows headroom, the plugin leaves the retry delay to
+Account's usage still shows headroom, the plugin leaves the retry delay to
 OpenCode instead of rotating. Without this check, one rate-limit rejection turns
-into a rotation storm — each retry is another request, often on a fresh key that
-is limited in the same burst. A named Go/quota error rotates regardless, and
-degraded mode (usage unavailable) still rotates blind.
+into a rotation storm — each retry is another request, often on a fresh Account
+that is limited in the same burst. A named Go/quota error rotates regardless,
+and degraded mode (usage unavailable) still rotates blind.
 
-**When every account is blocked**: the turn waits until an account can serve
+**When every Account is blocked**: the turn waits until an Account can serve
 again — until *every* blocking window on it has reset, not just the first one —
-and then continues. If every account was already tried and no window reset is
-pending, the error surfaces instead of a buffer-only retry.
+and then continues, up to `maxWaitMs` (default five minutes). If every Account
+was already tried and no window reset is pending, the error surfaces instead of
+a buffer-only retry.
 
 ### What it never does
 
 - Switch on an error that is not a usage or Go limit (a 400, an aborted turn, a
   tool failure).
 - Throw an error into OpenCode: every failure inside a hook is caught and logged.
-- Rotate more than once per account per turn.
-- Touch any provider other than `opencode-go`.
+- Rotate more than once per Account per turn.
+- Trigger a switch for any provider other than `opencode-go` (the shared
+  `opencode` integration Account still changes as the side effect of activating
+  it, just as in Settings).
 
 ### Failover limits
 
 - If a usage window resets days away (a blocked weekly or monthly window), the
   turn waits that long; OpenCode's own retry attempt cap may end it first.
-- If a credential's key cannot be read, that account is treated as unmeasured and
-  the plugin rotates blind on a limit error, then re-checks.
+- If an Account's usage cannot be read (or its OAuth sign-in is rejected), that
+  Account is treated as unmeasured and the plugin rotates blind on a limit
+  error, then re-checks.
 - Usage percentages are coarse; the decisions are only as precise as they are.
 - There is no short-window floor by default. A weekly or rolling window can hit
-  100% mid-turn; the active account then blocks, the turn errors, and the
+  100% mid-turn; the active Account then blocks, the turn errors, and the
   reactive path rotates. Set `minHeadroom` above 0 to bridge before the block.
 - The queue drains in monthly-renewal order and does not keep a reserve. If your
   total demand is below total capacity, some quota must go unused; the policy
-  puts the unavoidable remainder on the latest-renewing account. Set
+  puts the unavoidable remainder on the latest-renewing Account. Set
   `proactiveThreshold` below 100 or `minHeadroom` above 0 to stop earlier.
-- The 10-minute evaluation can change the global credential while a long turn is
-  running. The in-flight request keeps its key, but the next model call in that
-  turn may use the new account. Set `evaluateIntervalMs` to `0` to evaluate only
-  at prompt admission.
-- The active credential is global. A proactive switch in one session changes the
-  key the next request in another session uses; the plugin cannot pin a key per
-  in-flight turn.
-- The usage endpoint is fixed to `https://opencode.ai/zen/go/v1/usage`, and the
-  failover log to `~/.local/share/opencode/go-failover.log`; neither is
-  configurable.
+- The 10-minute evaluation can change the global Account while a long turn is
+  running. The in-flight request keeps its Account, but the next model call in
+  that turn may use the new Account. Set `evaluateIntervalMs` to `0` to evaluate
+  only at prompt admission.
+- The active Account is global. A proactive switch in one session changes the
+  Account the next request in another session uses; the plugin cannot pin an
+  Account per in-flight turn.
+- The usage endpoint follows the Console origin in each Account's metadata
+  (`https://opencode.ai` by default), and the failover log is fixed to
+  `~/.local/share/opencode/go-failover.log`; neither is configurable.
 
 ## Options
 
@@ -211,10 +234,10 @@ pending, the error surfaces instead of a buffer-only retry.
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `failover` | `false` | Opt in to automatic credential switching; the display always loads |
-| `credentialOrder` | `[]` | Preferred order, by label or credential ID; breaks ties after the three timestamps |
-| `proactiveThreshold` | `100` | Monthly drain threshold; `100` uses the account until the monthly window is exhausted; `0` disables proactive switching |
-| `minHeadroom` | `0` | Optional floor across all windows; `0` uses the account until a window hits 100% |
+| `failover` | `false` | Opt in to automatic Account switching; the display always loads |
+| `credentialOrder` | `[]` | Preferred order, by Account label or credential ID; breaks ties after the three timestamps |
+| `proactiveThreshold` | `100` | Monthly drain threshold; `100` uses the Account until the monthly window is exhausted; `0` disables proactive switching |
+| `minHeadroom` | `0` | Optional floor across all windows; `0` uses the Account until a window hits 100% |
 | `evaluateIntervalMs` | `600000` | Fetch fresh usage and re-evaluate every 10 minutes; `0` evaluates only at prompt admission |
 | `usageCacheMs` | `10000` | Failover's own usage cache lifetime; the 10-minute timer bypasses it |
 | `waitBufferMs` | `5000` | Added to a window reset before retrying |
@@ -227,22 +250,27 @@ The usage display ignores these options; it always polls the official endpoint.
 
 ```text
 TUI sidebar      ──RPC──┐
-Desktop rings    ──RPC──┼──▶ server plugin ──HTTPS──▶ opencode.ai/zen/go/v1/usage
+Desktop rings    ──RPC──┼──▶ server plugin ──HTTPS──▶ <console origin>/zen/go/v1/usage
 prompt / retry hooks ───┘         │
-                                  └──▶ integration API: read keys, activate account
+                                  └──▶ integration API: read Provider Accounts, resolve credential, activate Account
 ```
 
-- The **server plugin** resolves Go credentials through OpenCode's integration
-  API, fetches usage, and caches per credential for 15 seconds. Keys are used
-  only as an `Authorization: Bearer` header and are never exposed to the TUI or
-  the desktop app.
+- The **server plugin** asks `ctx.provider.get` which integration the
+  `opencode-go` provider reads (`opencode` on OpenCode 2.6, `opencode-go` on
+  older versions), lists that integration's credential connections as Accounts,
+  and resolves each Account's OAuth access token or API key (OpenCode refreshes
+  expiring OAuth credentials during resolve). It fetches usage with
+  `Authorization: Bearer <token>` and `x-opencode-org-id: <metadata.orgID>` and
+  caches per Account for 15 seconds. Credentials are used only in that header
+  and are never exposed to the TUI or the desktop app.
 - The **TUI plugin** calls the typed RPC `get` (id `go-usage`) every 10 minutes
   and renders `sidebar.footer`.
 - The **desktop GUI plugin** is a Psychoscript plugin folder (`gui/`); its header
-  control calls `getAll` for every credential through `Server.RpcAsync` and
-  renders the rings and the all-credentials dialog.
-- When `failover` is enabled, the **failover hooks** run server-side, at prompt admission and on a limit
-  retry, and activate a different credential through the integration API.
+  control calls `getAll` for every Account through `Server.RpcAsync` and renders
+  the rings and the all-Accounts dialog.
+- When `failover` is enabled, the **failover hooks** run server-side, at prompt
+  admission and on a limit retry, and activate a different Account through the
+  credential API (the same switch as the Settings account picker).
 - Because the fetches happen server-side, both widgets also work when your CLI is
   connected to a remote server.
 
@@ -267,18 +295,20 @@ Failover decisions append one line to `~/.local/share/opencode/go-failover.log`:
 2026-11-21T18:32:51.000Z [go-failover] 429 at 33% looks like a rate limit, not quota; leaving the retry delay to OpenCode
 ```
 
-API keys are never logged, stored, or written anywhere.
+Credentials (API keys and OAuth tokens) are never logged, stored, or written by
+the plugin.
 
 ## Troubleshooting
 
 | Shows | Meaning | Fix |
 | --- | --- | --- |
-| `Go usage: not connected` | No OpenCode Go connection found | Run `/connect` and pick OpenCode Go |
-| `Go usage: check API key` | The usage API rejected the key (HTTP 401) | Re-run `/connect` with a fresh key from the console |
-| `Go usage: Go plan required` | The key has no Go subscription (HTTP 403) | Subscribe to Go or use a different key |
+| `Go usage: not connected` | No active Account connection found on the provider's integration | Run `/connect` and pick OpenCode Go, or select an Account in Settings |
+| `Go usage: reconnect account` | The OAuth sign-in for the active Account was rejected (HTTP 401) | Reconnect that Account in Settings → OpenCode Go |
+| `Go usage: check API key` | An API-key connection was rejected (HTTP 401) | Re-run `/connect` with a fresh key from the console |
+| `Go usage: Go plan required` | The Account's workspace has no Go subscription (HTTP 403) | Subscribe to Go or choose an Account that has Go |
 | `Go usage: unreachable` | Network/API problem with no usable cached data | Retry shortly; check opencode.ai status |
 | Dimmed numbers / `cached` | Showing the last successful fetch (up to 5 minutes) | Usually resolves on the next refresh |
-| Failover does nothing | Failover is not enabled, fewer than two Go credentials, or you are on another provider | Set `"failover": true`, add a second credential; failover only manages `opencode-go` sessions |
+| Failover does nothing | Failover is not enabled, fewer than two Accounts, the active Account is already the Target, or you are on another provider | Set `"failover": true`, add another Account; failover only manages `opencode-go` sessions |
 
 On desktop, if the rings never appear, open **Settings > Extensions > Plugins**.
 The plugin is listed there with a switch and **Reload**. Approve its
@@ -305,11 +335,11 @@ when both plugins are installed.
 ```sh
 pnpm install
 pnpm build:tui     # rebuild dist/tui.js after editing src/tui.tsx
-pnpm test          # 202 unit tests, including the failover half and the GUI logic
+pnpm test          # 224 unit tests, including provider Accounts, failover and GUI logic
 pnpm typecheck     # tsc --noEmit
 pnpm typecheck:gui # tsc --noEmit -p gui/tsconfig.json (Psychoscript declarations)
 pnpm screenshots   # regenerate the README previews in docs/screenshots
-pnpm smoke         # live call; needs a local Go key (/connect or OPENCODE_API_KEY)
+pnpm smoke         # live call via the active provider Account (needs OpenCode running) or OPENCODE_API_KEY
 ```
 
 The published `./tui` entry is the prebuilt `dist/tui.js`, committed to the
@@ -329,10 +359,16 @@ runtime (`@opencode/plugin/gui`, `src/gui.tsx`, and the prebuilt
 GUI. `gui/tsconfig.json` extends `@opencode/plugin/gui-experimental/tsconfig.json`
 and `pnpm typecheck:gui` checks the files against the Psychoscript declarations.
 
-Failover code lives in `src/failover/`: `policy.ts` is the pure decision logic,
-`accounts.ts` reads and activates credentials, `usage.ts` is its own cached
-client, and `log.ts` writes the decision log. Its design and verification notes
-are under `docs/`.
+Provider resolution and usage plumbing live in `src/provider.ts` (`opencode` on
+OpenCode 2.6, `opencode-go` fallback for older hosts), `src/credential.ts`
+(OAuth/API-key resolution and `x-opencode-org-id` headers), `src/accounts.ts`
+(provider Accounts) and `src/service.ts` (usage read, cache, stale fallback,
+OAuth `reauth` vs API-key `unauthorized`). Failover code lives in
+`src/failover/`: `policy.ts` is the pure decision logic, `accounts.ts` reads and
+activates provider Accounts, `usage.ts` is its own cached client, and `log.ts`
+writes the decision log. Design notes are in
+`docs/superpowers/specs/2026-12-23-provider-aligned-accounts-design.md` and
+`docs/adr/0002-provider-aligned-accounts.md`.
 
 To test a local checkout in OpenCode, add its path to the `plugins` list of your
 global `opencode.json(c)` and open a session. The RPCs are also callable

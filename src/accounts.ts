@@ -1,13 +1,9 @@
-import {
-  CACHE_TTL_MS,
-  STALE_MAX_AGE_MS,
-  UsageError,
-  fetchUsage,
-  toUpstreamError,
-} from "./service"
+import { resolveUsageCredential } from "./credential"
+import type { IntegrationResolver } from "./provider"
+import { CACHE_TTL_MS, STALE_MAX_AGE_MS, UsageError, fetchUsage, toUpstreamError } from "./service"
 import { ERROR_TEXT, type UsageWindows } from "./usage"
 
-/** One Go credential with whatever usage could be read for it. */
+/** One Provider Account with whatever usage could be read for it. */
 export type AccountUsage = {
   credentialID: string
   label: string
@@ -32,7 +28,8 @@ export type AccountsContext = {
 export type CredentialConnection = { id: string; label: string; connection: unknown }
 
 export type AccountsServiceOptions = {
-  provider: string
+  /** Resolves the integration the OpenCode Go Provider reads its Accounts from. */
+  integration: IntegrationResolver
   fetch?: typeof globalThis.fetch
   now?: () => number
 }
@@ -41,7 +38,13 @@ export type AccountsService = {
   getAll: (signal?: AbortSignal, options?: { fresh?: boolean }) => Promise<{ accounts: AccountUsage[] }>
 }
 
-/** Only `credential` connections are accounts; env and OAuth entries are not. */
+function compareLabels(left: CredentialConnection, right: CredentialConnection): number {
+  const a = left.label.toLowerCase()
+  const b = right.label.toLowerCase()
+  return a < b ? -1 : a > b ? 1 : 0
+}
+
+/** Only `credential` connections are Accounts; env entries are not. */
 export function credentialConnections(connections: readonly unknown[]): CredentialConnection[] {
   const accounts: CredentialConnection[] = []
   for (const connection of connections) {
@@ -57,30 +60,18 @@ export function credentialConnections(connections: readonly unknown[]): Credenti
   return accounts
 }
 
-/** Handles both a bare secret string and credential objects with a key-ish field. */
-export function extractKey(credential: unknown): string | undefined {
-  if (typeof credential === "string" && credential.length > 0) return credential
-  if (typeof credential === "object" && credential !== null) {
-    const record = credential as Record<string, unknown>
-    for (const candidate of [record.key, record.apiKey, record.value]) {
-      if (typeof candidate === "string" && candidate.length > 0) return candidate
-    }
-  }
-  return undefined
-}
-
 export function createAccountsService(ctx: AccountsContext, options: AccountsServiceOptions): AccountsService {
   const cache = new Map<string, { usage: UsageWindows; at: number }>()
   const now = options.now ?? Date.now
   const doFetch = options.fetch ?? globalThis.fetch
 
-  const list = async (): Promise<CredentialConnection[]> => {
-    const response = await ctx.integration.get({ integrationID: options.provider })
+  const list = async (integrationID: string): Promise<CredentialConnection[]> => {
+    const response = await ctx.integration.get({ integrationID })
     return credentialConnections(response.data.connections ?? [])
   }
 
-  const activeID = async (): Promise<string | undefined> => {
-    const connection = await ctx.integration.connection.active(options.provider)
+  const activeID = async (integrationID: string): Promise<string | undefined> => {
+    const connection = await ctx.integration.connection.active(integrationID)
     const id = typeof connection === "object" && connection !== null ? (connection as { id?: unknown }).id : undefined
     return typeof id === "string" ? id : undefined
   }
@@ -98,9 +89,9 @@ export function createAccountsService(ctx: AccountsContext, options: AccountsSer
     }
 
     try {
-      const key = extractKey(await ctx.integration.connection.resolve(credential.connection))
-      if (!key) throw new UsageError("no_credential", "OpenCode Go is not connected")
-      const usage = await fetchUsage(key, { fetch: doFetch, signal })
+      const resolved = resolveUsageCredential(await ctx.integration.connection.resolve(credential.connection))
+      if (!resolved) throw new UsageError("no_credential", "OpenCode Go is not connected")
+      const usage = await fetchUsage(resolved, { fetch: doFetch, signal })
       cache.set(credential.id, { usage, at: now() })
       return { ...base, usage, fetchedAt: new Date(now()).toISOString() }
     } catch (error) {
@@ -114,14 +105,17 @@ export function createAccountsService(ctx: AccountsContext, options: AccountsSer
   }
 
   return {
-    async getAll(signal, options) {
-      const fresh = options?.fresh === true
-      const [active, credentials] = await Promise.all([activeID(), list()])
+    async getAll(signal, getAllOptions) {
+      const fresh = getAllOptions?.fresh === true
+      const integrationID = await options.integration()
+      const [active, credentials] = await Promise.all([activeID(integrationID), list(integrationID)])
       // Drop cache entries for credentials that no longer exist.
       const ids = new Set(credentials.map((credential) => credential.id))
       for (const key of cache.keys()) if (!ids.has(key)) cache.delete(key)
-      // One account's failure must not hide the others.
-      const accounts = await Promise.all(credentials.map((credential) => load(credential, active, signal, fresh)))
+      // The dialog lists Accounts in the Settings picker's label order; duplicate
+      // labels keep their stored order. One Account's failure must not hide the others.
+      const ordered = [...credentials].sort(compareLabels)
+      const accounts = await Promise.all(ordered.map((credential) => load(credential, active, signal, fresh)))
       return { accounts }
     },
   }

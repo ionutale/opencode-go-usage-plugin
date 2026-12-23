@@ -21,7 +21,7 @@ const LIMIT_PATTERN = /usage limit|allowance|rate limit|limit reached|limit exce
 /** Host error types that mean "this credential is out of quota". */
 const LIMIT_TYPES = new Set(["provider.go-limit", "provider.quota"])
 
-/** Host error types that no credential switch can fix. */
+/** Host error types that no Account switch can fix. */
 const NON_LIMIT_TYPES = new Set([
   "provider.invalid-request",
   "provider.budget-limit",
@@ -99,9 +99,9 @@ export function chooseCandidate(input: {
   nowMs: number
 }): Evaluated | undefined {
   // Monthly renewal is the hard deadline, so it sorts first. Weekly and
-  // rolling resets only break ties; they do not expire a subscription. A past
+  // rolling resets only break ties; they do not expire an Account. A past
   // monthly reset is expired and skipped. The default has no short-window
-  // floor: use the account until a window hits 100%, then let the reactive
+  // floor: use the Account until a window hits 100%, then let the reactive
   // path recover the block.
   const monthly = (account: Evaluated) => account.usage?.monthly.percent ?? 100
   const rank = (account: Evaluated) => account.renewalAt ?? Number.POSITIVE_INFINITY
@@ -144,8 +144,8 @@ export function soonestReset(accounts: readonly Evaluated[], nowMs: number): num
   let soonest: number | undefined
   for (const account of accounts) {
     if (!account.usage) continue
-    // An expired subscription has no future share; waiting for its short
-    // windows cannot make the monthly quota come back.
+    // An expired Account has no future share; waiting for its short windows
+    // cannot make the monthly quota come back.
     if (account.renewalAt !== undefined && account.renewalAt <= nowMs) continue
     if (account.state === "available") return 0
 

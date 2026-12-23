@@ -1,4 +1,6 @@
-import { credentialConnections, extractKey, type CredentialConnection } from "../accounts"
+import { credentialConnections, type CredentialConnection } from "../accounts"
+import { resolveUsageCredential, type UsageCredential } from "../credential"
+import type { IntegrationResolver } from "../provider"
 import type { Account } from "./policy"
 
 export type { Account }
@@ -6,7 +8,7 @@ export type { Account }
 export type AccountStore = {
   list: () => Promise<Account[]>
   activeID: () => Promise<string | undefined>
-  key: (account: Account) => Promise<string | undefined>
+  credential: (account: Account) => Promise<UsageCredential | undefined>
   activate: (credentialID: string) => Promise<void>
 }
 
@@ -26,11 +28,11 @@ const asAccount = (credential: CredentialConnection): Account => ({
   label: credential.label,
 })
 
-export function createAccountStore(ctx: AccountContext, provider: string): AccountStore {
+export function createAccountStore(ctx: AccountContext, integration: IntegrationResolver): AccountStore {
   // Re-list on every use: credentials can be added or removed while the server
   // runs, and a transient empty response must not disable failover forever.
   const load = async (): Promise<CredentialConnection[]> => {
-    const result = await ctx.integration.get({ integrationID: provider })
+    const result = await ctx.integration.get({ integrationID: await integration() })
     return credentialConnections(result.data.connections ?? [])
   }
 
@@ -40,14 +42,14 @@ export function createAccountStore(ctx: AccountContext, provider: string): Accou
     },
 
     async activeID() {
-      const active = await ctx.integration.connection.active(provider)
+      const active = await ctx.integration.connection.active(await integration())
       return credentialConnections([active])[0]?.id
     },
 
-    async key(account) {
+    async credential(account) {
       const connection = (await load()).find((entry) => entry.id === account.credentialID)
       if (!connection) return undefined
-      return extractKey(await ctx.integration.connection.resolve(connection.connection))
+      return resolveUsageCredential(await ctx.integration.connection.resolve(connection.connection))
     },
 
     async activate(credentialID) {

@@ -32,6 +32,13 @@ function setup(respond: () => Response = () => new Response(JSON.stringify(SAMPL
   }
 }
 
+const key = (secret: string) => ({ kind: "key" as const, secret })
+const oauth = (secret: string, orgID: string) => ({
+  kind: "oauth" as const,
+  secret,
+  metadata: { orgID, server: "https://opencode.ai/console" },
+})
+
 describe("parseUsageResponse", () => {
   it("parses a valid response", () => {
     const usage = parseUsageResponse(SAMPLE)
@@ -60,31 +67,39 @@ describe("parseUsageResponse", () => {
 })
 
 describe("createUsageClient", () => {
-  it("sends the key as a bearer token to the usage endpoint", async () => {
+  it("sends a key as a bearer token to the usage endpoint", async () => {
     const { client, calls } = setup()
-    await client.read({ credentialID: "cred_1", key: "secret" })
+    await client.read({ credentialID: "cred_1", credential: key("secret") })
     expect(calls[0].url).toBe(USAGE_ENDPOINT)
     expect(calls[0].headers.Authorization).toBe("Bearer secret")
   })
 
+  it("sends an OAuth Account's access token and org header", async () => {
+    const { client, calls } = setup()
+    await client.read({ credentialID: "cred_1", credential: oauth("access-1", "org_01MAHSC") })
+    expect(calls[0].url).toBe(USAGE_ENDPOINT)
+    expect(calls[0].headers.Authorization).toBe("Bearer access-1")
+    expect(calls[0].headers["x-opencode-org-id"]).toBe("org_01MAHSC")
+  })
+
   it("caches per credential until the cache expires", async () => {
     const { client, calls, advance } = setup()
-    await client.read({ credentialID: "cred_1", key: "a" })
-    await client.read({ credentialID: "cred_1", key: "a" })
+    await client.read({ credentialID: "cred_1", credential: key("a") })
+    await client.read({ credentialID: "cred_1", credential: key("a") })
     expect(calls).toHaveLength(1)
 
-    await client.read({ credentialID: "cred_2", key: "b" })
+    await client.read({ credentialID: "cred_2", credential: key("b") })
     expect(calls).toHaveLength(2)
 
     advance(10_001)
-    await client.read({ credentialID: "cred_1", key: "a" })
+    await client.read({ credentialID: "cred_1", credential: key("a") })
     expect(calls).toHaveLength(3)
   })
 
   it("bypasses the cache when fresh is true", async () => {
     const { client, calls } = setup()
-    await client.read({ credentialID: "cred_1", key: "a" })
-    await client.read({ credentialID: "cred_1", key: "a" }, { fresh: true })
+    await client.read({ credentialID: "cred_1", credential: key("a") })
+    await client.read({ credentialID: "cred_1", credential: key("a") }, { fresh: true })
     expect(calls).toHaveLength(2)
   })
 
@@ -93,12 +108,11 @@ describe("createUsageClient", () => {
     const { client, calls } = setup(() =>
       new Response(status === 200 ? JSON.stringify(SAMPLE) : "{}", { status }),
     )
-    await expect(client.read({ credentialID: "cred_1", key: "a" })).rejects.toThrow("401")
+    await expect(client.read({ credentialID: "cred_1", credential: key("a") })).rejects.toThrow("401")
 
     status = 200
-    const usage = await client.read({ credentialID: "cred_1", key: "a" })
+    const usage = await client.read({ credentialID: "cred_1", credential: key("a") })
     expect(usage.rolling.percent).toBe(40)
     expect(calls).toHaveLength(2)
   })
-
 })

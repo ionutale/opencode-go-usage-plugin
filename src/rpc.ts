@@ -65,6 +65,7 @@ export const GoUsage = Rpc.define({
       errors: {
         no_credential: ERROR_SCHEMA,
         unauthorized: ERROR_SCHEMA,
+        reauth: ERROR_SCHEMA,
         forbidden: ERROR_SCHEMA,
         upstream: ERROR_SCHEMA,
       },

@@ -580,6 +580,7 @@ describe("format.js", () => {
     expect(format.describeRpcError({ data: { type: "rpc.go-usage.unauthorized", message: "x" } })).toBe(
       "check API key",
     )
+    expect(format.describeRpcError({ type: "rpc.go-usage.reauth", message: "x" })).toBe("reconnect account")
     expect(format.describeRpcError({ type: "rpc.go-usage.forbidden", message: "x" })).toBe("Go plan required")
     expect(format.describeRpcError({ type: "rpc.go-usage.upstream", message: "x" })).toBe("unreachable")
     expect(format.describeRpcError(new Error("boom"))).toBe("boom")

@@ -63,19 +63,28 @@ function fakeContext(input: {
   connections?: ReadonlyArray<unknown>
   sessionModel?: string | null
   failActivation?: string
+  integrationID?: string
+  includeProvider?: boolean
 }) {
   let active = input.active ?? "cred_1"
   const hooks: Hook[] = []
   const activated: string[] = []
   const synthetic: string[] = []
+  const integrationLookups: string[] = []
   const connections = input.connections ?? CONNECTIONS
 
-  const ctx = {
+  const ctx: Record<string, unknown> = {
     options: { evaluateIntervalMs: 0, ...(input.options ?? {}) },
     integration: {
-      get: async () => ({ data: { connections } }),
+      get: async ({ integrationID }: { integrationID: string }) => {
+        integrationLookups.push(integrationID)
+        return { data: { connections } }
+      },
       connection: {
-        active: async () => connections.find((entry) => (entry as Record<string, unknown>).type === "credential" && (entry as Record<string, unknown>).id === active),
+        active: async (integrationID: string) => {
+          integrationLookups.push(integrationID)
+          return connections.find((entry) => (entry as Record<string, unknown>).type === "credential" && (entry as Record<string, unknown>).id === active)
+        },
         resolve: async (connection: { id: string }) => ({ type: "api", key: connection.id }),
       },
     },
@@ -106,11 +115,19 @@ function fakeContext(input: {
       },
     },
   }
+  if (input.includeProvider !== false) {
+    ctx.provider = {
+      get: async ({ providerID }: { providerID: string }) => ({
+        data: { id: providerID, integrationID: input.integrationID },
+      }),
+    }
+  }
 
   return {
     ctx,
     activated,
     synthetic,
+    integrationLookups,
     hooks,
     hook: (name: string) => hooks.find((entry) => entry.name === name)?.callback,
   }
@@ -161,6 +178,40 @@ describe("hook registration", () => {
     expect(fake.hook("retry")).toBeTypeOf("function")
     expect(fake.hook("prompt")).toBeTypeOf("function")
     expect(fake.hooks.find((entry) => entry.name === "retry")?.options?.providerID).toBe("opencode-go")
+  })
+})
+
+describe("Provider-aligned Accounts", () => {
+  it("reads and activates Accounts from the integration the Provider reports", async () => {
+    const fake = await setup({
+      integrationID: "opencode",
+      usage: {
+        cred_1: usagePayload(100, { blocked: true }),
+        cred_2: usagePayload(10, { monthlyResetMs: 24 * HOUR }),
+        cred_3: usagePayload(20, { monthlyResetMs: 72 * HOUR }),
+      },
+    })
+
+    await fake.hook("prompt")!({ sessionID: "ses_1" })
+
+    expect(fake.activated).toEqual(["cred_2"])
+    expect(fake.integrationLookups.length).toBeGreaterThan(0)
+    expect(new Set(fake.integrationLookups)).toEqual(new Set(["opencode"]))
+  })
+
+  it("falls back to the legacy integration when the host reports none", async () => {
+    const fake = await setup({
+      usage: {
+        cred_1: usagePayload(20, { monthlyResetMs: 72 * HOUR }),
+        cred_2: usagePayload(10, { monthlyResetMs: 24 * HOUR }),
+        cred_3: usagePayload(10, { monthlyResetMs: 48 * HOUR }),
+      },
+    })
+
+    await fake.hook("prompt")!({ sessionID: "ses_1" })
+
+    expect(fake.activated).toEqual(["cred_2"])
+    expect(new Set(fake.integrationLookups)).toEqual(new Set(["opencode-go"]))
   })
 })
 

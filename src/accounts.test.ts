@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { createAccountsService, credentialConnections, extractKey, type AccountsContext } from "./accounts"
+import { createAccountsService, credentialConnections, type AccountsContext } from "./accounts"
 
 const SAMPLE = {
   usage: {
@@ -16,34 +16,59 @@ const CONNECTIONS = [
   { type: "env", name: "OPENCODE_API_KEY" },
 ]
 
+const DEFAULT_CREDENTIALS: Record<string, unknown> = {
+  cred_1: {
+    type: "oauth",
+    access: "access-1",
+    metadata: { orgID: "org_1", server: "https://opencode.ai/console" },
+  },
+  cred_2: { type: "key", key: "test-key-2" },
+  cred_3: "test-key-3",
+}
+
 function fakeContext(input: {
   connections?: ReadonlyArray<unknown>
   active?: string
-  keys?: Record<string, unknown>
+  credentials?: Record<string, unknown>
+  integrationID?: string
 }) {
   const connections = input.connections ?? CONNECTIONS
-  const keys = input.keys ?? { cred_1: "test-key-1", cred_2: "test-key-2", cred_3: "test-key-3" }
+  const credentials = input.credentials ?? DEFAULT_CREDENTIALS
+  const requestedIntegrationIDs: string[] = []
   const ctx: AccountsContext = {
     integration: {
-      get: async () => ({ data: { connections } }),
+      get: async ({ integrationID }) => {
+        requestedIntegrationIDs.push(integrationID)
+        return { data: { connections } }
+      },
       connection: {
-        active: async () => connections.find((entry) => (entry as Record<string, unknown>).type === "credential" && (entry as Record<string, unknown>).id === input.active),
-        resolve: async (connection) => keys[(connection as { id: string }).id],
+        active: async (integrationID) => {
+          requestedIntegrationIDs.push(integrationID)
+          return connections.find(
+            (entry) =>
+              (entry as Record<string, unknown>).type === "credential" &&
+              (entry as Record<string, unknown>).id === input.active,
+          )
+        },
+        resolve: async (connection) => credentials[(connection as { id: string }).id],
       },
     },
   }
-  return ctx
+  return { ctx, requestedIntegrationIDs }
 }
 
-function stubFetch(handler: (key: string) => Response) {
-  const keys: string[] = []
-  const fetch = async (_url: string, init?: RequestInit) => {
-    const key = (init?.headers as Record<string, string>).Authorization.replace("Bearer ", "")
-    keys.push(key)
-    return handler(key)
+function stubFetch(handler: (secret: string) => Response) {
+  const calls: Array<{ url: string; headers: Record<string, string> }> = []
+  const fetch = async (url: string | URL | Request, init?: RequestInit) => {
+    const headers = (init?.headers ?? {}) as Record<string, string>
+    const secret = headers.Authorization.replace("Bearer ", "")
+    calls.push({ url: String(url), headers })
+    return handler(secret)
   }
-  return { fetch: fetch as typeof globalThis.fetch, keys }
+  return { fetch: fetch as typeof globalThis.fetch, calls }
 }
+
+const integration = async () => "opencode"
 
 describe("credentialConnections", () => {
   it("keeps credentials and ignores env entries", () => {
@@ -58,40 +83,65 @@ describe("credentialConnections", () => {
   })
 })
 
-describe("extractKey", () => {
-  it("accepts a bare string and key-shaped objects", () => {
-    expect(extractKey("oc_sk")).toBe("oc_sk")
-    expect(extractKey({ key: "oc_sk" })).toBe("oc_sk")
-    expect(extractKey({ apiKey: "oc_sk" })).toBe("oc_sk")
-    expect(extractKey({ value: "oc_sk" })).toBe("oc_sk")
-  })
-
-  it("returns undefined for nothing usable", () => {
-    expect(extractKey(undefined)).toBeUndefined()
-    expect(extractKey({})).toBeUndefined()
-    expect(extractKey({ key: "" })).toBeUndefined()
-  })
-})
-
 describe("createAccountsService", () => {
-  it("lists every credential, marks the active one, and fetches per key", async () => {
-    const { fetch, keys } = stubFetch(() => new Response(JSON.stringify(SAMPLE), { status: 200 }))
-    const service = createAccountsService(fakeContext({ active: "cred_2" }), { provider: "opencode-go", fetch })
+  it("reads Accounts from the Provider's integration, marks the Active Account, and reads each usage", async () => {
+    const { ctx, requestedIntegrationIDs } = fakeContext({ active: "cred_2" })
+    const { fetch, calls } = stubFetch(() => new Response(JSON.stringify(SAMPLE), { status: 200 }))
+    const service = createAccountsService(ctx, { integration, fetch })
 
     const { accounts } = await service.getAll()
 
-    expect(accounts.map((account) => account.label)).toEqual(["Work", "Personal", "Backup"])
+    // Sorted like the Settings account list.
+    expect(accounts.map((account) => account.label)).toEqual(["Backup", "Personal", "Work"])
+    expect(accounts.map((account) => account.credentialID)).toEqual(["cred_3", "cred_2", "cred_1"])
     expect(accounts.filter((account) => account.active).map((account) => account.credentialID)).toEqual(["cred_2"])
     expect(accounts.every((account) => account.usage?.weekly.percent === 77)).toBe(true)
-    expect(keys.sort()).toEqual(["test-key-1", "test-key-2", "test-key-3"])
+    expect(new Set(requestedIntegrationIDs)).toEqual(new Set(["opencode"]))
+
+    const bySecret = new Map(calls.map((call) => [call.headers.Authorization, call]))
+    expect(bySecret.get("Bearer access-1")).toMatchObject({
+      url: "https://opencode.ai/zen/go/v1/usage",
+    })
+    expect(bySecret.get("Bearer access-1")?.headers["x-opencode-org-id"]).toBe("org_1")
+    expect(bySecret.get("Bearer test-key-2")?.headers["x-opencode-org-id"]).toBeUndefined()
+    expect(bySecret.get("Bearer test-key-3")).toBeDefined()
   })
 
-  it("keeps the other accounts when one read fails", async () => {
-    const service = createAccountsService(fakeContext({ active: "cred_1" }), {
-      provider: "opencode-go",
+  it("keeps the Settings label order, including duplicate labels", async () => {
+    const connections = [
+      { type: "credential", id: "c1", label: "jhonyourangel1" },
+      { type: "credential", id: "c2", label: "2-workspace" },
+      { type: "credential", id: "c3", label: "Personal" },
+      { type: "credential", id: "c4", label: "1-workspace" },
+      { type: "credential", id: "c5", label: "1-workspace" },
+      { type: "credential", id: "c6", label: "Personal" },
+      { type: "credential", id: "c7", label: "Default" },
+    ]
+    const { ctx } = fakeContext({ connections, active: "c1" })
+    const service = createAccountsService(ctx, {
+      integration,
+      fetch: async () => new Response(JSON.stringify(SAMPLE), { status: 200 }),
+    })
+
+    const { accounts } = await service.getAll()
+    expect(accounts.map((account) => account.label)).toEqual([
+      "1-workspace",
+      "1-workspace",
+      "2-workspace",
+      "Default",
+      "jhonyourangel1",
+      "Personal",
+      "Personal",
+    ])
+    expect(accounts.filter((account) => account.active).map((account) => account.label)).toEqual(["jhonyourangel1"])
+  })
+
+  it("shows an OAuth 401 as reconnect account without dropping the other Accounts", async () => {
+    const service = createAccountsService(fakeContext({ active: "cred_1" }).ctx, {
+      integration,
       fetch: async (_url, init) => {
-        const key = (init?.headers as Record<string, string>).Authorization
-        return key === "Bearer test-key-2"
+        const secret = ((init?.headers ?? {}) as Record<string, string>).Authorization
+        return secret === "Bearer access-1"
           ? new Response("{}", { status: 401 })
           : new Response(JSON.stringify(SAMPLE), { status: 200 })
       },
@@ -100,14 +150,39 @@ describe("createAccountsService", () => {
     const { accounts } = await service.getAll()
 
     expect(accounts).toHaveLength(3)
-    expect(accounts.find((account) => account.credentialID === "cred_2")).toMatchObject({ error: "check API key" })
-    expect(accounts.find((account) => account.credentialID === "cred_1")?.usage?.rolling.percent).toBe(40)
+    expect(accounts.find((account) => account.credentialID === "cred_1")).toMatchObject({
+      active: true,
+      error: "reconnect account",
+    })
+    expect(accounts.find((account) => account.credentialID === "cred_2")?.usage?.rolling.percent).toBe(40)
     expect(accounts.find((account) => account.credentialID === "cred_3")?.usage?.monthly.percent).toBe(64)
   })
 
-  it("reports a missing key without dropping the account", async () => {
-    const service = createAccountsService(fakeContext({ active: "cred_1", keys: { cred_1: "test-key-1" } }), {
-      provider: "opencode-go",
+  it("keeps check API key for an API-key 401 and Go plan required for a 403", async () => {
+    const credentials = {
+      cred_1: { type: "key", key: "bad-key" },
+      cred_2: { type: "key", key: "no-plan-key" },
+      cred_3: "good-key",
+    }
+    const service = createAccountsService(fakeContext({ active: "cred_3", credentials }).ctx, {
+      integration,
+      fetch: async (_url, init) => {
+        const secret = ((init?.headers ?? {}) as Record<string, string>).Authorization
+        if (secret === "Bearer bad-key") return new Response("{}", { status: 401 })
+        if (secret === "Bearer no-plan-key") return new Response("{}", { status: 403 })
+        return new Response(JSON.stringify(SAMPLE), { status: 200 })
+      },
+    })
+
+    const { accounts } = await service.getAll()
+    expect(accounts.find((account) => account.credentialID === "cred_1")).toMatchObject({ error: "check API key" })
+    expect(accounts.find((account) => account.credentialID === "cred_2")).toMatchObject({ error: "Go plan required" })
+    expect(accounts.find((account) => account.credentialID === "cred_3")?.usage).toBeDefined()
+  })
+
+  it("reports a missing credential without dropping the Account", async () => {
+    const service = createAccountsService(fakeContext({ active: "cred_1", credentials: { cred_1: "test-key-1" } }).ctx, {
+      integration,
       fetch: async () => new Response(JSON.stringify(SAMPLE), { status: 200 }),
     })
 
@@ -117,38 +192,38 @@ describe("createAccountsService", () => {
     expect(accounts).toHaveLength(3)
   })
 
-  it("caches each credential until the TTL", async () => {
+  it("caches each Account until the TTL", async () => {
     let clock = 1_000
-    const { fetch, keys } = stubFetch(() => new Response(JSON.stringify(SAMPLE), { status: 200 }))
-    const service = createAccountsService(fakeContext({ active: "cred_1" }), {
-      provider: "opencode-go",
+    const { fetch, calls } = stubFetch(() => new Response(JSON.stringify(SAMPLE), { status: 200 }))
+    const service = createAccountsService(fakeContext({ active: "cred_1" }).ctx, {
+      integration,
       fetch,
       now: () => clock,
     })
 
     await service.getAll()
-    const first = keys.length
+    const first = calls.length
     clock += 1_000
     await service.getAll()
 
-    expect(keys.length).toBe(first)
+    expect(calls.length).toBe(first)
   })
 
   it("bypasses the cache when fresh is true", async () => {
     let clock = 1_000
-    const { fetch, keys } = stubFetch(() => new Response(JSON.stringify(SAMPLE), { status: 200 }))
-    const service = createAccountsService(fakeContext({ active: "cred_1" }), {
-      provider: "opencode-go",
+    const { fetch, calls } = stubFetch(() => new Response(JSON.stringify(SAMPLE), { status: 200 }))
+    const service = createAccountsService(fakeContext({ active: "cred_1" }).ctx, {
+      integration,
       fetch,
       now: () => clock,
     })
 
     await service.getAll()
-    const first = keys.length
+    const first = calls.length
     clock += 1_000
     await service.getAll(undefined, { fresh: true })
 
-    expect(keys.length).toBe(first * 2)
+    expect(calls.length).toBe(first * 2)
   })
 
   it("serves a stale cached value when a refresh fails", async () => {
@@ -157,8 +232,8 @@ describe("createAccountsService", () => {
     const { fetch } = stubFetch(() =>
       fail ? new Response("{}", { status: 500 }) : new Response(JSON.stringify(SAMPLE), { status: 200 }),
     )
-    const service = createAccountsService(fakeContext({ active: "cred_1" }), {
-      provider: "opencode-go",
+    const service = createAccountsService(fakeContext({ active: "cred_1" }).ctx, {
+      integration,
       fetch,
       now: () => clock,
     })
@@ -168,6 +243,7 @@ describe("createAccountsService", () => {
     clock += 60_000
     const { accounts } = await service.getAll()
 
+    // Backup is first in label order.
     expect(accounts[0].usage?.rolling.percent).toBe(40)
     expect(accounts[0].stale).toBe(true)
     expect(accounts[0].error).toBeUndefined()

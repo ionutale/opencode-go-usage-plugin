@@ -1,4 +1,5 @@
 export const USAGE_ENDPOINT = "https://opencode.ai/zen/go/v1/usage"
+
 export const USER_AGENT = "opencode-go-usage-plugin"
 
 export type UsageWindow = {
@@ -21,7 +22,7 @@ export type UsageResult = {
   stale?: boolean
 }
 
-export type UsageErrorType = "no_credential" | "unauthorized" | "forbidden" | "upstream"
+export type UsageErrorType = "no_credential" | "unauthorized" | "reauth" | "forbidden" | "upstream"
 
 export class UsageParseError extends Error {
   constructor(message: string) {
@@ -38,6 +39,7 @@ export const NEUTRAL = "#6b7280"
 export const ERROR_TEXT: Record<UsageErrorType, string> = {
   no_credential: "not connected",
   unauthorized: "check API key",
+  reauth: "reconnect account",
   forbidden: "Go plan required",
   upstream: "unreachable",
 }

@@ -1,6 +1,5 @@
+import { credentialCacheKey, usageRequest, type UsageCredential } from "./credential"
 import {
-  USAGE_ENDPOINT,
-  USER_AGENT,
   UsageParseError,
   parseUsageResponse,
   type UsageErrorType,
@@ -54,25 +53,25 @@ async function readJson(response: Response): Promise<unknown> {
   return JSON.parse(new TextDecoder().decode(bytes))
 }
 
-/** One usage read for one key. Throws `UsageError` for anything a caller can report. */
+/** One usage read for one Account credential. Throws `UsageError` for anything a caller can report. */
 export async function fetchUsage(
-  key: string,
+  credential: UsageCredential,
   options: { fetch: typeof globalThis.fetch; signal?: AbortSignal },
 ): Promise<UsageWindows> {
   const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS)
   const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout
+  const request = usageRequest(credential)
 
-  const response = await options.fetch(USAGE_ENDPOINT, {
-    headers: {
-      Authorization: `Bearer ${key}`,
-      Accept: "application/json",
-      "User-Agent": USER_AGENT,
-    },
+  const response = await options.fetch(request.url, {
+    headers: request.headers,
     signal,
     redirect: "error",
   })
 
   if (response.status === 401) {
+    if (credential.kind === "oauth") {
+      throw new UsageError("reauth", "usage API rejected the OpenCode account sign-in (HTTP 401)")
+    }
     throw new UsageError("unauthorized", "usage API rejected the OpenCode Go key (HTTP 401)")
   }
   if (response.status === 403) {
@@ -86,7 +85,7 @@ export async function fetchUsage(
 }
 
 export type UsageServiceOptions = {
-  resolveKey: () => Promise<string | undefined>
+  resolveCredential: () => Promise<UsageCredential | undefined>
   fetch?: typeof globalThis.fetch
   now?: () => number
 }
@@ -104,12 +103,18 @@ export function createUsageService(options: UsageServiceOptions): UsageService {
 
   return {
     async get(signal) {
-      const key = await options.resolveKey()
-      if (!key) throw new UsageError("no_credential", "OpenCode Go is not connected")
+      let credential: UsageCredential | undefined
+      try {
+        credential = await options.resolveCredential()
+      } catch (error) {
+        throw toUpstreamError(error)
+      }
+      if (!credential) throw new UsageError("no_credential", "OpenCode Go is not connected")
+      const key = credentialCacheKey(credential)
       if (cache && cache.key === key && now() - cache.at < CACHE_TTL_MS) return cache.result
 
       try {
-        const usage = await fetchUsage(key, { fetch: doFetch, signal })
+        const usage = await fetchUsage(credential, { fetch: doFetch, signal })
         const result: UsageResult = { usage, fetchedAt: new Date(now()).toISOString() }
         cache = { key, result, at: now() }
         return result

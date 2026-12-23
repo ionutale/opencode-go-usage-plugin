@@ -1,7 +1,7 @@
 #:schema ../node_modules/@opencode/plugin/gui-experimental/plugin.schema.json
 id = "opencode-go-usage"
 name = "OpenCode Go usage"
-version = "0.13.0"
+version = "0.14.0"
 contract = "1.20"
 description = "Rolling, weekly, and monthly OpenCode Go quota rings in the session header, with every saved credential"
 entry = "init.js"

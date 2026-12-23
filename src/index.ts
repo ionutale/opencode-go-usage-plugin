@@ -1,23 +1,28 @@
 import { Plugin } from "@opencode/plugin"
-import { createAccountsService, extractKey, type AccountsContext } from "./accounts"
+import { createAccountsService, type AccountsContext } from "./accounts"
+import { resolveUsageCredential } from "./credential"
 import { failover } from "./failover"
+import { createIntegrationResolver, type ProviderLookup } from "./provider"
 import { GoUsage } from "./rpc"
 import { UsageError, createUsageService } from "./service"
 import { ERROR_TEXT } from "./usage"
 
-const PROVIDER = "opencode-go"
-
 export default Plugin.define({
   id: "opencode-go-usage",
   async setup(ctx) {
+    // OpenCode 2.6 binds the OpenCode Go Provider to the `opencode` integration
+    // (the Accounts in Settings); older versions used `opencode-go`.
+    const resolveIntegration = createIntegrationResolver(ctx as unknown as ProviderLookup)
+
     const service = createUsageService({
-      resolveKey: async () => {
-        const connection = await ctx.integration.connection.active(PROVIDER)
+      resolveCredential: async () => {
+        const integrationID = await resolveIntegration()
+        const connection = await ctx.integration.connection.active(integrationID)
         if (!connection) return undefined
-        return extractKey(await ctx.integration.connection.resolve(connection))
+        return resolveUsageCredential(await ctx.integration.connection.resolve(connection))
       },
     })
-    const accounts = createAccountsService(ctx as unknown as AccountsContext, { provider: PROVIDER })
+    const accounts = createAccountsService(ctx as unknown as AccountsContext, { integration: resolveIntegration })
 
     await ctx.rpc.register(GoUsage, {
       get: async (_input, context) => {

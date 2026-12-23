@@ -5,6 +5,7 @@
 const ERROR_TEXT = Object.freeze({
   no_credential: "not connected",
   unauthorized: "check API key",
+  reauth: "reconnect account",
   forbidden: "Go plan required",
   upstream: "unreachable",
 });

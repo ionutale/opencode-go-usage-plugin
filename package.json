@@ -1,6 +1,6 @@
 {
   "name": "opencode-go-usage-plugin",
-  "version": "0.13.0",
+  "version": "0.14.0",
   "description": "OpenCode Go plan usage in the TUI and desktop, plus optional automatic account failover",
   "type": "module",
   "license": "MIT",
