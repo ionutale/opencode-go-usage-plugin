@@ -1,8 +1,8 @@
 # Verification notes
 
-Date: 2026-11-19
-Host: macOS, OpenCode 2.3.0 (TUI) / 2.3.2 server, multiple OpenCode Go
-credentials saved.
+Date: 2026-11-19 (updated 2026-12-23)
+Host: macOS, OpenCode 2.3.0/2.3.2 (TUI/server) and 2.6.6 (server/CLI), Desktop
+2.6.6 runtime, multiple OpenCode Go Accounts saved.
 
 ## Verified live
 
@@ -32,12 +32,40 @@ credentials saved.
 - **Mid-turn non-disturbance.** Structural: the plugin has no timer and evaluates
   only at prompt admission, so it cannot switch during a streaming turn.
 
+## 2026-12-23: Provider-aligned Accounts on OpenCode 2.6.6
+
+- **Provider integration.** `/api/provider/opencode-go` reported
+  `integrationID: "opencode"`. With the plugin installed from commit `8184e8b`
+  in the running server, `POST /api/rpc/go-usage/getAll` returned the 7 Accounts
+  from `/api/integration/opencode` in the Settings picker order, including
+  duplicates: `1-workspace`, `1-workspace`, `2-workspace`, `Default`,
+  `jhonyourangel1` (Active), `Personal`, `Personal`.
+- **OAuth usage reads.** The live server plugin resolved each OAuth Account and
+  called `https://opencode.ai/zen/go/v1/usage` with `Authorization: Bearer
+  <access>` and `x-opencode-org-id: <metadata.orgID>`. Active
+  `jhonyourangel1` read rolling 6% / weekly 2% / monthly 1%; `POST
+  /api/rpc/go-usage/get` returned the same numbers as `/api/experimental/usage/limits`
+  (`rolling 6 / weekly 2 / monthly 1`). The other Accounts read 100% monthly
+  (`1-workspace` ×2, `Default`, `Personal` ×2) or weekly 100% / monthly 55%
+  (`2-workspace`); no Account errored or showed a legacy `opencode-go` name.
+- **Switch target.** Evaluating the live Accounts with the real failover policy
+  chose the active `jhonyourangel1` as Target (the only Available Account;
+  monthly renewal 2027-01-23, 95 headroom), so no switch was needed. The
+  previous legacy-key errors (`OpenCode Go 2: usage unavailable (HTTP 403)`)
+  stopped after reload; no failover errors appeared.
+- **Activation not forced live.** Switching away from the active Account would
+  have disrupted the running turn, and the policy already selected it as Target.
+  `ctx.credential.activate({ credentialID })` takes any integration credential
+  ID; it is covered by the account-store unit tests and was verified live for
+  legacy credentials in the 2026-11-19 run.
+
 ## Unit coverage
 
-`pnpm test` → 176 tests, `pnpm typecheck` clean. Covered: config parsing, usage
-parsing and caching, timeout, error classification (including context overflow),
-account evaluation, candidate order by monthly/weekly/rolling timestamps and
-credentialOrder, expired monthly renewals, no-floor block/recovery, blocking-window
-reset math, timer clamping, credential store, both hooks, failover opt-in and cleanup, periodic evaluation
-(cadence, fresh fetch, disable, cleanup), degraded-mode cap, notifications, and
-the logger.
+`pnpm test` → 224 tests across 14 files, `pnpm typecheck` and `pnpm
+typecheck:gui` clean. Covered: provider integration resolution and legacy
+fallback, OAuth/key credential resolution, usage URL/org header derivation,
+OAuth `reauth` vs API-key `unauthorized` 401 mapping, Account listing/order/
+errors/Active badge, failover account store and usage client, policy order and
+eligibility, proactive/reactive switching, opt-in cleanup, config parsing, log
+filtering, cache/stale behavior, TUI RPC mapping, and the Psychoscript GUI
+loaded through a fake host.

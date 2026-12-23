@@ -6,7 +6,7 @@
   "rings.tooltip": "{{label}} — rolling {{rolling}}% · weekly {{weekly}}% · monthly {{monthly}}%",
   "dialog.title": "OpenCode Go usage",
   "dialog.active": "Active",
-  "dialog.empty": "No OpenCode Go credentials found",
+  "dialog.empty": "No OpenCode Go accounts found",
   "dialog.noUsage": "Usage unavailable",
   "dialog.stale": "cached",
   "dialog.reset": "resets in {{time}}",

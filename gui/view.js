@@ -1,5 +1,5 @@
 // Declarative Psychoscript UI for the Desktop GUI half: the three-ring session
-// header control and the all-credentials dialog body. Nodes are built from
+// header control and the all-Accounts dialog body. Nodes are built from
 // `@opencode/ui`; colors are semantic tokens so the control follows the theme.
 
 const ui = require("@opencode/ui");

@@ -460,7 +460,7 @@ describe("Psychoscript Desktop GUI", () => {
     host.dialog.isOpen = true
     const values = textValues(host.renderDialog())
     expect(values).toContain("Go usage: unreachable")
-    expect(values).toContain("No OpenCode Go credentials found")
+    expect(values).toContain("No OpenCode Go accounts found")
   })
 
   it("shows the transport error when the RPC cannot reach the server", async () => {

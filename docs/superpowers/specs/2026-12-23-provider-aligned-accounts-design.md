@@ -105,13 +105,24 @@ dashboard receives the `reauth` message via the RPC error message fallback.
 - **Opt-in:** automatic switching still runs only when `"failover": true` is
   configured.
 
-## Tests and verification plan
+## Verification
 
 - Unit tests: provider resolution/fallback, credential resolution for OAuth and
   key shapes, usage URL/org header derivation, 401/403/error mapping, account
   sorting/labels/Active/error cards, failover store and usage client on
-  provider Accounts, unchanged policy order/eligibility.
-- Live OpenCode 2.6.6: `go-usage/getAll` lists the 7 provider Accounts with
-  `jhonyourangel1` active and readable usage; `go-usage/get` matches
-  `/api/experimental/usage/limits`; Settings account list matches the dialog;
-  failover log switches using `opencode` accounts.
+  provider Accounts, unchanged policy order/eligibility, and GUI error mapping.
+- Live OpenCode 2.6.6 (plugin installed from commit `8184e8b`):
+  `/api/provider/opencode-go` reports `integrationID: "opencode"`;
+  `go-usage/getAll` lists the 7 provider Accounts in Settings order with
+  `jhonyourangel1` active and readable usage; the other 6 Accounts read their
+  100%/55% windows with no errors; `go-usage/get` returns rolling 6% / weekly 2%
+  / monthly 1%, matching `/api/experimental/usage/limits`; the legacy
+  `opencode-go` error lines stopped after reload.
+- `chooseCandidate` over the live Accounts selects the active `jhonyourangel1`
+  as Target (only Available Account; monthly renewal 2027-01-23, 95 headroom),
+  so no live switch was forced. Activation through `ctx.credential.activate`
+  uses the same credential service covered by the account-store tests and the
+  2026-11-19 live verification for legacy credentials.
+- `pnpm test` → 224 tests pass; `pnpm typecheck` and `pnpm typecheck:gui` pass;
+  `pnpm smoke` reads the active provider Account (5% / 2% / 1% at verification
+  time) through the running server.

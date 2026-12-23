@@ -120,7 +120,7 @@ function hasUsage(account) {
   return !!(account && account.usage);
 }
 
-/** The active credential when it has usage, else the first credential that does. */
+/** The active Account when it has usage, else the first Account that does. */
 function activeAccount(state) {
   const list = accountsOf(state);
   let fallback;
@@ -137,7 +137,7 @@ function activeUsage(state) {
   return account ? account.usage : undefined;
 }
 
-/** Header tooltip: loading, unavailable, no usage, or the active credential's three percentages. */
+/** Header tooltip: loading, unavailable, no usage, or the active Account's three percentages. */
 function summary(state, i18n) {
   if (!state || state.phase === "loading") return i18n.T("rings.loading");
   if (state.phase === "error") return i18n.T("rings.unavailable", { text: state.text });

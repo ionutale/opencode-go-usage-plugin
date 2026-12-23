@@ -1,5 +1,5 @@
 // OpenCode Desktop GUI plugin (Psychoscript, contract 1.20): three quota rings
-// in the session header and an all-credentials dialog. Data comes from the
+// in the session header and an all-Accounts dialog. Data comes from the
 // server plugin's `go-usage` RPC (`getAll`); copy lives in locales/en.json.
 //
 // OpenCode Desktop 2.6.0 replaced the legacy Electron GUI plugin runtime with
