@@ -485,6 +485,94 @@ describe("Psychoscript Desktop GUI", () => {
     expect(host.changedVersion()).toBe(before + 1)
   })
 
+  it("groups Accounts into sections: monthly quota remaining on top, no monthly quota left below", async () => {
+    const full = {
+      credentialID: "cred_4",
+      label: "Full",
+      active: false,
+      usage: {
+        ...usage(0, 10, 100),
+        monthly: { status: "rate-limited", percent: 100, resetsAt: "2027-01-07T11:01:30.000Z" },
+      },
+    }
+    const host = createHost({
+      rpc: async () => ({ ok: true, json: { output: { accounts: [full, WORK, BACKUP, PERSONAL] } } }),
+    })
+    await host.settle()
+    host.dialog.isOpen = true
+    const node = host.renderDialog()
+
+    const body = flatten(node).find((item) => item.props.key === "usage-body")!
+    expect(body.children.map((section) => section.props.key)).toEqual(["section:remaining", "section:exhausted"])
+
+    const [remaining, exhausted] = body.children
+    expect(textValues(remaining)).toEqual([
+      "Monthly quota remaining",
+      "Work",
+      "Active",
+      "Rolling",
+      "8%",
+      "· resets in 4h 59m",
+      "Weekly",
+      "67%",
+      "· resets in 3d 12h",
+      "Monthly",
+      "31%",
+      "· resets in 20d 23h",
+      "Personal",
+      "Rolling",
+      "72%",
+      "· resets in 4h 59m",
+      "Weekly",
+      "31%",
+      "· resets in 3d 12h",
+      "Monthly",
+      "88%",
+      "· resets in 20d 23h",
+    ])
+    expect(textValues(exhausted)).toEqual([
+      "No monthly quota left",
+      "Full",
+      "Rolling",
+      "0%",
+      "· resets in 4h 59m",
+      "Weekly",
+      "10%",
+      "· resets in 3d 12h",
+      "Monthly",
+      "100%",
+      "· resets in 20d 23h",
+      "Backup",
+      "not connected",
+    ])
+
+    const allValues = textValues(node)
+    const sectionGap = allValues.indexOf("No monthly quota left")
+    expect(allValues.indexOf("Monthly quota remaining")).toBeLessThan(allValues.indexOf("Work"))
+    expect(allValues.indexOf("Personal")).toBeLessThan(sectionGap)
+    expect(sectionGap).toBeLessThan(allValues.indexOf("Full"))
+  })
+
+  it("omits a section when it has no Accounts", async () => {
+    const onlyRemaining = createHost({
+      rpc: async () => ({ ok: true, json: { output: { accounts: [WORK] } } }),
+    })
+    await onlyRemaining.settle()
+    onlyRemaining.dialog.isOpen = true
+    const remainingBody = flatten(onlyRemaining.renderDialog()).find((item) => item.props.key === "usage-body")!
+    expect(remainingBody.children.map((section) => section.props.key)).toEqual(["section:remaining"])
+    expect(textValues(onlyRemaining.renderDialog())).not.toContain("No monthly quota left")
+
+    const onlyExhausted = createHost({
+      rpc: async () => ({ ok: true, json: { output: { accounts: [BACKUP] } } }),
+    })
+    await onlyExhausted.settle()
+    onlyExhausted.dialog.isOpen = true
+    const exhaustedBody = flatten(onlyExhausted.renderDialog()).find((item) => item.props.key === "usage-body")!
+    expect(exhaustedBody.children.map((section) => section.props.key)).toEqual(["section:exhausted"])
+    expect(textValues(onlyExhausted.renderDialog())).not.toContain("Monthly quota remaining")
+  })
+
   it("keeps the previous accounts' tooltip while the dialog is reopened", async () => {
     const host = createHost()
     await host.settle()
@@ -603,6 +691,39 @@ describe("format.js", () => {
     ).toBe("unreachable")
     expect(format.describeResponseError({ ok: false, status: 0, error: "no server" }, i18n, false)).toBe("no server")
     expect(format.describeResponseError(undefined, i18n, false)).toBe("unreachable")
+  })
+
+  it("classifies Accounts by remaining monthly quota and preserves order in each group", () => {
+    const monthly = (status: string, percent: number) => ({
+      credentialID: "c",
+      label: "c",
+      active: false,
+      usage: { monthly: { status, percent, resetsAt: "2027-01-07T11:01:30.000Z" } },
+    })
+    expect(format.hasMonthlyQuota(WORK)).toBe(true)
+    expect(format.hasMonthlyQuota(PERSONAL)).toBe(true)
+    expect(format.hasMonthlyQuota(BACKUP)).toBe(false)
+    expect(format.hasMonthlyQuota(null)).toBe(false)
+    expect(format.hasMonthlyQuota(monthly("ok", 0))).toBe(true)
+    expect(format.hasMonthlyQuota(monthly("ok", 99.4))).toBe(true)
+    expect(format.hasMonthlyQuota(monthly("ok", 99.6))).toBe(false)
+    expect(format.hasMonthlyQuota(monthly("ok", 100))).toBe(false)
+    expect(format.hasMonthlyQuota(monthly("ok", Number.NaN))).toBe(false)
+    expect(format.hasMonthlyQuota(monthly("rate-limited", 100))).toBe(false)
+    expect(format.hasMonthlyQuota(monthly("rate-limited", 40))).toBe(false)
+    expect(
+      format.hasMonthlyQuota({
+        credentialID: "x",
+        label: "x",
+        active: false,
+        usage: { rolling: { status: "ok", percent: 0, resetsAt: "2026-12-17T16:59:30.000Z" } },
+      }),
+    ).toBe(false)
+
+    const full = { ...monthly("rate-limited", 100), credentialID: "d", label: "Full" }
+    const split = format.splitByMonthlyQuota([full, WORK, BACKUP, PERSONAL])
+    expect(split.remaining.map((account: any) => account.label)).toEqual(["Work", "Personal"])
+    expect(split.exhausted.map((account: any) => account.label)).toEqual(["Full", "Backup"])
   })
 
   it("computes countdown buckets and the next minute-boundary wait", () => {

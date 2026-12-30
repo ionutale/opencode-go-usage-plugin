@@ -29,6 +29,7 @@ const ROW_TEXT = Object.freeze({ size: 12, weight: "regular", lineHeight: 16 });
 const ROW_VALUE = Object.freeze({ size: 12, weight: "semibold", lineHeight: 16, tabular: true });
 const SMALL_TEXT = Object.freeze({ size: 11, weight: "regular", lineHeight: 14 });
 const BADGE_TEXT = Object.freeze({ size: 10, weight: "medium", lineHeight: 12, tracking: 0.05 });
+const SECTION_TEXT = Object.freeze({ size: 11, weight: "semibold", lineHeight: 14, tracking: 0.02 });
 const RING_BUTTON = Object.freeze({
   w: 26,
   h: 26,
@@ -177,8 +178,23 @@ function renderDialog(env) {
       }),
     );
   } else {
-    for (const account of accounts) {
-      children.push(accountCard(account, i18n, now, dir));
+    const groups = format.splitByMonthlyQuota(accounts);
+    const sections = [
+      { key: "remaining", labelKey: "dialog.section.remaining", accounts: groups.remaining },
+      { key: "exhausted", labelKey: "dialog.section.exhausted", accounts: groups.exhausted },
+    ];
+    for (const section of sections) {
+      if (section.accounts.length === 0) continue;
+      children.push(
+        ui.col({ key: `section:${section.key}`, w: "full", gap: 8 }, [
+          ui.text(i18n.T(section.labelKey), SECTION_TEXT, {
+            key: "section-label",
+            color: "text-muted",
+            dir,
+          }),
+          ...section.accounts.map((account) => accountCard(account, i18n, now, dir)),
+        ]),
+      );
     }
   }
 

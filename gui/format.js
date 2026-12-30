@@ -120,6 +120,26 @@ function hasUsage(account) {
   return !!(account && account.usage);
 }
 
+/** True when the Account's monthly window still has quota: status ok and under 100% as displayed. */
+function hasMonthlyQuota(account) {
+  const window = account && account.usage ? account.usage.monthly : undefined;
+  if (!window) return false;
+  if (window.status !== "ok") return false;
+  if (!isFiniteNumber(window.percent)) return false;
+  return roundPercent(window.percent) < 100;
+}
+
+/** Splits Accounts into those with monthly quota remaining and those without, keeping each group's order. */
+function splitByMonthlyQuota(accounts) {
+  const remaining = [];
+  const exhausted = [];
+  for (const account of accounts || []) {
+    if (hasMonthlyQuota(account)) remaining.push(account);
+    else exhausted.push(account);
+  }
+  return { remaining, exhausted };
+}
+
 /** The active Account when it has usage, else the first Account that does. */
 function activeAccount(state) {
   const list = accountsOf(state);
@@ -280,6 +300,8 @@ module.exports = {
   usageProgressColor,
   accountsOf,
   hasUsage,
+  hasMonthlyQuota,
+  splitByMonthlyQuota,
   activeAccount,
   activeUsage,
   summary,

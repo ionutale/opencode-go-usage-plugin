@@ -59,6 +59,9 @@ const account = (name, active, rows, error) => `
     ${error ? `<span class="muted small">${error}</span>` : rows.join("")}
   </div>`
 
+const section = (label, accounts) =>
+  `<div class="section"><div class="section-label">${label}</div>${accounts.join("")}</div>`
+
 const dialog = `
 <div id="dialog" class="stage">
   <div class="dialog">
@@ -66,17 +69,26 @@ const dialog = `
       <span class="dialog-title">OpenCode Go usage</span>
       <span class="close">×</span>
     </div>
-    ${account("Work", true, [
-      row("Rolling", 8, "4h 0m"),
-      row("Weekly", 67, "3d 0h"),
-      row("Monthly", 31, "20d 0h"),
+    ${section("Monthly quota remaining", [
+      account("Work", true, [
+        row("Rolling", 8, "4h 0m"),
+        row("Weekly", 67, "3d 0h"),
+        row("Monthly", 31, "20d 0h"),
+      ]),
+      account("Personal", false, [
+        row("Rolling", 72, "2h 0m"),
+        row("Weekly", 31, "3d 0h"),
+        row("Monthly", 88, "9d 0h"),
+      ]),
     ])}
-    ${account("Personal", false, [
-      row("Rolling", 72, "2h 0m"),
-      row("Weekly", 31, "3d 0h"),
-      row("Monthly", 88, "9d 0h"),
+    ${section("No monthly quota left", [
+      account("Team", false, [
+        row("Rolling", 0, "4h 0m"),
+        row("Weekly", 40, "3d 0h"),
+        row("Monthly", 100, "12d 0h"),
+      ]),
+      account("Backup", false, [], "not connected"),
     ])}
-    ${account("Backup", false, [], "not connected")}
   </div>
 </div>`
 
@@ -91,6 +103,8 @@ const html = `<!doctype html>
   .dialog-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
   .dialog-title { font-size: 13px; font-weight: 600; }
   .close { color: #8b8f96; font-size: 16px; line-height: 1; }
+  .section { display: flex; flex-direction: column; }
+  .section-label { margin-top: 12px; font-size: 11px; font-weight: 600; letter-spacing: .01em; color: #9a9ea6; }
   .account { display: flex; flex-direction: column; gap: 4px; padding: 8px 0; border-top: 1px solid rgba(255,255,255,.08); margin-top: 8px; }
   .account-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
   .account-name { font-size: 12px; font-weight: 600; }

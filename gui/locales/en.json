@@ -5,6 +5,8 @@
   "rings.noUsage": "Go usage unavailable",
   "rings.tooltip": "{{label}} — rolling {{rolling}}% · weekly {{weekly}}% · monthly {{monthly}}%",
   "dialog.title": "OpenCode Go usage",
+  "dialog.section.remaining": "Monthly quota remaining",
+  "dialog.section.exhausted": "No monthly quota left",
   "dialog.active": "Active",
   "dialog.empty": "No OpenCode Go accounts found",
   "dialog.noUsage": "Usage unavailable",

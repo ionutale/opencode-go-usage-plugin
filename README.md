@@ -110,17 +110,21 @@ and usage numbers:
   and its own error (`not connected`, `reconnect account`, `check API key`,
   `Go plan required`, `unreachable`) when a read fails. Every percentage is
   colored by its own usage with the same thresholds; one bad Account never hides
-  the others. Accounts are listed in the Settings picker's label order
-  (duplicate labels are kept as OpenCode reports them), and Accounts with an
-  error are never chosen for switching.
+  the others. Accounts are grouped into two sections: **Monthly quota remaining**
+  on top (monthly quota is readable and below 100%) and **No monthly quota left**
+  below (monthly quota exhausted or usage unavailable). Accounts keep the
+  Settings picker's label order within each section (duplicate labels are kept
+  as OpenCode reports them), and Accounts with an error are never chosen for
+  switching.
 - The list refreshes every 10 minutes, and immediately when you click the rings;
   countdowns update when their minute changes. Cached values are marked `cached`
   for up to 5 minutes.
 
 ![The OpenCode Go usage dialog](docs/screenshots/usage-dialog.png)
 
-*Preview: every Account with its three windows, usage colors, reset countdowns,
-and its own error.*
+*Preview: Accounts with monthly quota remaining, then those with no monthly
+quota left, each with three windows, usage colors, reset countdowns, and its
+own error.*
 
 The desktop half is the `./gui-experimental` part: a Psychoscript `plugin.toml`
 plugin folder (`gui/`) that OpenCode Desktop 2.6.0+ loads directly, with no build
